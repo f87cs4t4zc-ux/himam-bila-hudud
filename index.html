@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="ar" dir="rtl"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="description" content="همم بلا حدود – منصة توعوية تفاعلية لليوم العالمي للأشخاص ذوي الإعاقة"><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 100 100%27%3E%3Ctext y=%27.9em%27 font-size=%2790%27%3E%E2%99%BF%3C/text%3E%3C/svg%3E"><title>همم بلا حدود – التربية الخاصة</title>
+<title>همم بلا حدود – التربية الخاصة</title>
 <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
 <style>
 :root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);
@@ -186,7 +186,8 @@ function show(){const qa=$('qa');$('pb').style.width=(qi/Q.length*100)+'%';
    setTimeout(()=>{qi++;show()},1100)};qa.appendChild(b)})}
 show();
 /* المشاركات */
-const L=$('list'),ST=$('st');let col=null,local=[],role=null,all=[];try{local=JSON.parse(localStorage.getItem('himam_msgs')||'[]')}catch(e){}
+const L=$('list'),ST=$('st');let role=null,all=[];
+const DB_URL='https://himam-bila-hudud-default-rtdb.europe-west1.firebasedatabase.app/';
 const RC={t:'#d93a4a',s:'#f58fb5',p:'#4a90e2'},RN={t:'معلمة',s:'طالبة',p:'ولي أمر'};
 document.querySelectorAll('.rb').forEach(b=>b.onclick=()=>{role=b.dataset.r;document.querySelectorAll('.rb').forEach(x=>x.setAttribute('aria-pressed',x===b))});
 const HP='M0 .9C-1 .1-.8-.7 0-.3C.8-.7 1 .1 0 .9Z';
@@ -202,17 +203,37 @@ function draw(a){heart(a);if(!a.length){L.innerHTML='<span style="color:var(--mu
  L.innerHTML='';a.slice(0,60).forEach(m=>{const d=document.createElement('div');d.className='msg';const n=document.createElement('b');n.textContent=(m.n||'زائر')+(RN[m.r]?' · '+RN[m.r]:'');d.appendChild(n);
   if(m.t){d.appendChild(document.createElement('br'));d.appendChild(document.createTextNode(m.t))}
   if(m.a&&String(m.a).startsWith('data:audio')){const au=document.createElement('audio');au.controls=true;au.src=m.a;d.appendChild(au)}L.appendChild(d)})}
-heart([]);if(local.length)draw(local);
-(async()=>{await new Promise(r=>{if(window.himamReady)r();else{addEventListener('himam-ready',r,{once:true});setTimeout(r,8000)}});
- col=window.himamCol||null;if(col){try{col.orderBy('ts','desc').limit(300).onSnapshot(s=>{all=s.docs.map(d=>d.data());draw(all)},()=>{ST.textContent='تعذّر تحميل المشاركات المشتركة.'})}catch(e){col=null}}
- if(!col)ST.textContent='المشاركات تُحفظ مؤقتاً على جهازك فقط.'})();
+heart([]);
+async function loadMessages(){
+ const response=await fetch(DB_URL+'messages.json',{cache:'no-store'});
+ if(!response.ok)throw new Error('تعذر تحميل المشاركات');
+ const data=await response.json();
+ all=data?Object.values(data).filter(x=>x&&typeof x==='object'&&Number.isFinite(Number(x.ts))).sort((a,b)=>Number(b.ts)-Number(a.ts)).slice(0,300):[];
+ draw(all);
+}
+(async()=>{
+ try{
+  await loadMessages();
+  if('EventSource' in window){
+   const stream=new EventSource(DB_URL+'messages.json');
+   ['put','patch'].forEach(type=>stream.addEventListener(type,()=>loadMessages().catch(()=>{})));
+   stream.addEventListener('cancel',()=>{ST.textContent='توقف الاتصال المباشر بقاعدة المشاركات.'});
+   stream.addEventListener('auth_revoked',()=>{ST.textContent='انتهت صلاحية الاتصال بقاعدة المشاركات.'});
+  }
+  ST.textContent='متصل بقاعدة المشاركات؛ ستظهر المشاركات الجديدة تلقائيًا.';
+ }catch(e){ST.textContent='تعذر الاتصال بقاعدة المشاركات. تحقق من الاتصال بالإنترنت ثم أعد تحميل الصفحة.'}
+})();
 let rec,chunks=[],aud=null;
 $('send').onclick=async()=>{const t=$('tx').value.trim();
  if(!role){ST.textContent='اختر صفتك أولاً: معلمة أو طالبة أو ولي أمر.';return}
  if(!t&&!aud){ST.textContent='اكتب تعليقاً أو سجّل صوتاً أولاً.';return}
  const m={n:$('nm').value.trim().slice(0,30),t:t.slice(0,400),a:aud||'',r:role,ts:Date.now()};
- try{if(col)await col.doc(m.ts+'-'+Math.random().toString(36).slice(2,7)).set(m);else{local.unshift(m);try{localStorage.setItem('himam_msgs',JSON.stringify(local.slice(0,70).map(x=>({...x,a:''}))))}catch(e){}draw(local)}
-  aud=null;$('tx').value='';ST.textContent='تم الإرسال، وأُضيف قلبك إلى القلب الكبير'}catch(e){ST.textContent='تعذّر الإرسال، حاول مرة أخرى.'}};
+ try{
+  const response=await fetch(DB_URL+'messages.json',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(m)});
+  if(!response.ok)throw new Error('تعذر حفظ المشاركة');
+  aud=null;$('tx').value='';ST.textContent='تم إرسال مشاركتك وحفظها للجميع 💙';
+  await loadMessages();
+ }catch(e){ST.textContent='تعذّر حفظ المشاركة. تحقق من الاتصال وحاول مرة أخرى.'}};
 $('rc').onclick=async function(){const bt=this;
  if(rec&&rec.state==='recording'){rec.stop();return}
  try{const str=await navigator.mediaDevices.getUserMedia({audio:true});chunks=[];rec=new MediaRecorder(str);
@@ -334,15 +355,4 @@ addEventListener('pointerdown',e=>{
  for(let n=0;n<14;n++){const b=document.createElement('i');b.className='bst';b.style.background=C[Math.floor(Math.random()*C.length)];b.style.clipPath=SH[Math.floor(Math.random()*SH.length)];
   b.style.left=e.clientX-7+'px';b.style.top=e.clientY-7+'px';document.body.appendChild(b);const a=Math.random()*6.28,d=50+Math.random()*90;
   b.animate([{transform:'translate(0,0) scale(.3) rotate(0)',opacity:1},{transform:`translate(${Math.cos(a)*d}px,${Math.sin(a)*d}px) scale(1.4) rotate(${Math.random()*360}deg)`,opacity:0}],{duration:700+Math.random()*500,easing:'ease-out'}).onfinish=()=>b.remove()}});
-</script><script type="module">
-/* ===== إعدادات Firebase: الصقي هنا بيانات مشروعكم (من Project settings > Your apps > Web) ===== */
-const cfg={apiKey:"",authDomain:"",projectId:"",appId:""};
-try{if(cfg.projectId){
- const {initializeApp}=await import("https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js");
- const {getFirestore,collection,doc,setDoc,query,orderBy,limit,onSnapshot}=await import("https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js");
- const fs=getFirestore(initializeApp(cfg));
- window.himamCol={doc:id=>({set:m=>setDoc(doc(fs,'messages',id),m)}),orderBy:()=>({limit:n=>({onSnapshot:(ok,err)=>onSnapshot(query(collection(fs,'messages'),orderBy('ts','desc'),limit(n)),ok,err)})})};
-}}catch(e){console.error(e)}
-window.himamReady=true;window.dispatchEvent(new Event('himam-ready'));
-</script>
-</body></html>
+</script></body></html>
